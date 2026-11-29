@@ -1,0 +1,68 @@
+from fastapi.testclient import TestClient
+
+from app.server import app
+
+client = TestClient(app)
+
+
+def test_layout_payload_shows_item_shelf_and_pickup_node():
+    response = client.get("/api/layouts/regular")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["depot"] == [10, 13]
+    assert len(body["shelf_cells"]) == 24
+    assert len(body["items"]) == 24
+    assert body["items"][0]["stop_node"] != body["items"][0]["shelf_cell"]
+    assert "description" not in body
+
+
+def test_valid_plan_returns_to_depot():
+    response = client.post("/api/plan", json={
+        "layout_id": "regular", "item_ids": ["I01", "I11", "I24"], "algorithm": "astar"
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["legs"][-1]["to"] == [10, 13]
+    assert len(body["ordered_item_ids"]) == 3
+    assert body["metrics"]["total_steps"] > 0
+
+
+def test_empty_order_is_accepted():
+    response = client.post("/api/plan", json={"layout_id": "regular", "item_ids": []})
+    assert response.status_code == 200
+    assert response.json()["metrics"]["total_steps"] == 0
+
+
+def test_bad_layout_algorithm_and_item_get_clear_errors():
+    cases = [
+        {"layout_id": "missing", "item_ids": []},
+        {"layout_id": "regular", "item_ids": ["I01"], "algorithm": "guess"},
+        {"layout_id": "regular", "item_ids": ["missing"]},
+    ]
+    for payload in cases:
+        response = client.post("/api/plan", json=payload)
+        assert response.status_code == 400
+        assert response.json()["detail"]
+
+
+def test_benchmark_returns_reproducible_order_sets():
+    payload = {"layout_ids": ["regular"], "order_sizes": [2], "seed": 11,
+               "repeats": 1, "config": {"orders_per_size": 1}}
+    first = client.post("/api/benchmark", json=payload)
+    second = client.post("/api/benchmark", json=payload)
+    assert first.status_code == second.status_code == 200
+    assert len(first.json()["runs"]) == 4
+    assert [row["requested_item_ids"] for row in first.json()["runs"]] == [
+        row["requested_item_ids"] for row in second.json()["runs"]
+    ]
+
+
+def test_selected_order_comparison_has_four_algorithms():
+    response = client.post("/api/compare-order", json={
+        "layout_id": "regular", "item_ids": ["I01", "I08"], "repeats": 2,
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["runs"]) == 8
+    assert len({row["total_steps"] for row in body["runs"]}) == 1
+    assert "estimated_total_seconds" not in body["runs"][0]

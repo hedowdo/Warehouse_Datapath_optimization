@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warehouse Pathfinding Lab</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="mark">◇</div><div><strong>Warehouse Pathfinding Lab</strong><small>Thesis experiment workspace</small></div></div>
+    <nav><button class="nav active" data-view="route">Route explorer</button><button class="nav" data-view="compare">Algorithm comparison</button></nav>
+    <div class="top-note"><span class="dot"></span>Local simulation</div>
+  </header>
+  <main>
+    <section class="intro"><div><div class="eyebrow">EXPERIMENT 01 / GRID BASED ROUTING</div><h1>Compare the algorithms<br><em>behind every route.</em></h1><p>Build a multi-item order, inspect its pickup stops, and measure how quickly each shortest-path algorithm searches the same warehouse grid.</p></div><div class="premise"><span>CONTROLLED SETUP</span><b>21 × 14</b><small>grid nodes in every layout</small><hr><b>24 items</b><small>and 24 shelf cells in every layout</small></div></section>
+    <section id="route-view" class="view active">
+      <div class="workspace">
+        <aside class="controls">
+          <div class="panel-head"><span class="step">01</span><div><h2>Configure the route</h2><p>Choose a layout and shopping order.</p></div></div>
+          <label class="field-label">WAREHOUSE LAYOUT</label><div id="layout-cards" class="layout-cards"></div>
+          <div class="split-title"><label class="field-label">PICKUP ITEMS</label><span id="selected-count">0 selected</span></div>
+          <input id="item-search" class="text-input" type="search" placeholder="Search items or shelf IDs…" aria-label="Search items">
+          <div id="item-list" class="item-list"></div>
+          <div class="small-actions"><button id="sample-order" class="text-button">Use sample order</button><button id="clear-order" class="text-button">Clear</button></div>
+          <div class="divider"></div>
+          <label class="field-label" for="algorithm">ALGORITHM TO REPLAY</label>
+          <select id="algorithm" class="text-input"><option value="astar">A* (Manhattan)</option><option value="bibfs">Bidirectional BFS</option><option value="bfs">Breadth-first search</option><option value="dijkstra">Dijkstra (reference)</option></select>
+          <button id="plan-button" class="primary-button">Plan & compare <span>↗</span></button><div id="route-error" class="error" role="alert"></div>
+        </aside>
+        <div class="main-stack">
+          <section class="map-panel"><div class="panel-top"><div><div class="eyebrow">LIVE WAREHOUSE MAP</div><h2 id="map-title">Regular aisles</h2><p id="map-counts" class="map-counts"></p></div><div class="map-actions"><button id="reset-view" class="ghost-button">Reset view</button></div></div><div id="map-wrap" class="map-wrap"><svg id="warehouse-map" role="img" aria-label="Warehouse node map"></svg></div><div class="legend"><span><i class="legend-mark shelf"></i>Shelf</span><span><i class="legend-mark node"></i>Travel node</span><span><i class="legend-mark stop"></i>Pickup stop</span><span><i class="legend-mark route"></i>Planned route</span><span><i class="legend-mark depot"></i>Depot</span><span><i class="legend-mark cart"></i>Cart position</span></div></section>
+          <section class="result-panel"><div class="panel-top compact"><div><div class="eyebrow">SAME ORDER / FOUR ALGORITHMS</div><h2>Route and search speed</h2></div><div class="result-actions"><button id="download-route-csv" class="ghost-button" disabled>↓ CSV</button><button id="download-plan" class="ghost-button" disabled>↓ JSON</button></div></div><div id="route-empty" class="empty-state">Choose items and select Plan & compare to see all four algorithms on the same order.</div><div id="route-result" hidden><div id="metrics" class="metric-grid"></div><div id="sequence" class="sequence"></div><div class="inline-comparison"><div class="inline-comparison-head"><h3>Algorithm search time</h3><span>Median of 7 runs · same stops</span></div><div class="table-scroll"><table><thead><tr><th>Algorithm</th><th>Search time</th><th>Nodes explored</th><th>Route steps</th></tr></thead><tbody id="same-order-body"></tbody></table></div></div><div class="replay"><select id="replay-mode" aria-label="Replay mode"><option value="route">Cart route</option><option value="search">Search exploration</option></select><button id="replay-start" class="round-button" aria-label="Play replay">▶</button><button id="replay-step" class="ghost-button">Step</button><input id="replay-slider" type="range" min="0" value="0" aria-label="Replay position"><span id="replay-label">0 / 0</span></div><div id="leg-list" class="leg-list"></div><p id="reference-note" class="reference-note"></p></div></section>
+        </div>
+      </div>
+    </section>
+    <section id="compare-view" class="view">
+      <div class="compare-head"><div><div class="eyebrow">EXPERIMENT 02 / REPEATED ORDERS</div><h2>Benchmark search speed</h2><p>The same generated item orders run across every layout. Each algorithm follows the same pickup sequence within a layout; results show median search time over repeated runs.</p></div><button id="run-benchmark" class="primary-button">Run benchmark <span>↗</span></button></div>
+      <div class="benchmark-controls"><div><label class="field-label">LAYOUTS</label><div id="benchmark-layouts" class="check-row"></div></div><label>Order sizes <small>comma separated</small><input id="order-sizes" class="text-input" value="3, 6"></label><label>Orders per size<input id="orders-per-size" class="text-input" type="number" min="1" max="20" value="5"></label><label>Repeats<input id="repeats" class="text-input" type="number" min="1" max="20" value="3"></label><label>Random seed<input id="seed" class="text-input" type="number" value="42"></label></div>
+      <div id="benchmark-error" class="error" role="alert"></div><section class="benchmark-output"><div class="panel-top compact"><div><div class="eyebrow">COMPARISON RESULTS</div><h2>Median search performance</h2></div><div class="result-actions"><button id="download-csv" class="ghost-button" disabled>↓ CSV</button><button id="download-benchmark" class="ghost-button" disabled>↓ JSON</button></div></div><div id="benchmark-empty" class="empty-state">Run the benchmark to compare search time, explored nodes, and route steps across layouts.</div><div id="benchmark-results" hidden><div id="benchmark-summary" class="benchmark-summary"></div><div id="benchmark-chart" class="benchmark-chart"></div><div class="table-scroll"><table><thead><tr><th>Layout</th><th>Items</th><th>Algorithm</th><th>Route steps</th><th>Nodes explored</th><th>Median search time</th></tr></thead><tbody id="benchmark-body"></tbody></table></div><p class="method-note">Search time is measured inside Python for the complete depot-to-depot order. Stop ordering, browser drawing, and animation are excluded. On this unit-cost grid, all four methods find equally short routes for the same pickup sequence; the comparison measures the work needed to find them.</p></div></section>
+    </section>
+  </main>
+  <footer><span>Warehouse Pathfinding Lab · Local thesis prototype</span><span>Four-direction moves · Equal grid size and shelf capacity</span></footer>
+</body>
+</html>
