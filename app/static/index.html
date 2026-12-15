@@ -36,10 +36,10 @@
       </div>
     </section>
     <section id="fleet-view" class="view">
-      <div class="fleet-head"><div><div class="eyebrow">SIMULATION / TWO CARTS</div><h2>Send orders as the carts move.</h2><p>Each order goes to an available cart. If both carts are working, it waits in the queue. The depot is shared; carts wait or detour to avoid each other elsewhere.</p></div><div class="fleet-playback"><button id="fleet-play" class="primary-button">▶ Play</button><button id="fleet-step" class="ghost-button">Step</button><button id="fleet-reset" class="ghost-button">Reset</button></div></div>
+      <div class="fleet-head"><div><div class="eyebrow">SIMULATION / TWO CARTS</div><h2>Prepare orders, then send them.</h2><p>Stage several orders before starting a cart. Send them one at a time; each sent order uses an available cart or waits in the cart queue.</p></div><div class="fleet-playback"><button id="fleet-play" class="primary-button">▶ Play</button><button id="fleet-step" class="ghost-button">Step</button><button id="fleet-reset" class="ghost-button">Reset</button></div></div>
       <div class="workspace">
         <aside class="controls fleet-controls">
-          <div class="panel-head"><span class="step">02</span><div><h2>Create an order</h2><p>Choose items, review, then confirm while carts are moving.</p></div></div>
+          <div class="panel-head"><span class="step">02</span><div><h2>Create an order</h2><p>Choose items and save each order before sending any.</p></div></div>
           <label class="field-label" for="fleet-layout">WAREHOUSE LAYOUT</label><select id="fleet-layout" class="text-input"></select>
           <div class="split-title"><label class="field-label">PICKUP ITEMS</label><span id="fleet-selected-count">0 selected</span></div>
           <input id="fleet-item-search" class="text-input" type="search" placeholder="Search items or shelf IDs…" aria-label="Search fleet items">
@@ -48,23 +48,30 @@
           <div class="divider"></div>
           <label class="field-label" for="fleet-algorithm">ROUTE ALGORITHM</label><select id="fleet-algorithm" class="text-input"><option value="astar">A* (Manhattan)</option><option value="bibfs">Bidirectional BFS</option><option value="bfs">Breadth-first search</option><option value="dijkstra">Dijkstra</option></select>
           <button id="fleet-send" class="primary-button">Review order <span>↗</span></button><div id="fleet-error" class="error" role="alert"></div>
+          <div class="divider"></div>
+          <div class="split-title"><label class="field-label">STAGED ORDERS</label><span id="fleet-draft-count">0 staged</span></div>
+          <p class="draft-hint">Save several orders here. They will not move a cart until you send them.</p>
+          <p id="fleet-draft-destination" class="draft-destination" aria-live="polite">Stage an order to enable sending.</p>
+          <button id="fleet-send-next" class="ghost-button draft-send-next" disabled>Send next draft</button>
+          <div id="fleet-draft-list" class="draft-list"><div class="draft-empty">No staged orders yet.</div></div>
+          <div id="fleet-draft-error" class="error" role="alert"></div>
           <p class="fleet-method">This is a movement simulation. Algorithm speed results remain in Route explorer and Algorithm comparison.</p>
         </aside>
         <div class="main-stack">
           <section class="map-panel"><div class="panel-top"><div><div class="eyebrow">LIVE WAREHOUSE MAP</div><h2 id="fleet-map-title">Regular aisles</h2><p id="fleet-tick-label" class="map-counts">Tick 0</p></div></div><div class="map-wrap"><svg id="fleet-map" role="img" aria-label="Two cart warehouse map"></svg></div><div class="legend"><span><i class="legend-mark shelf"></i>Split shelf</span><span><i class="legend-mark stop"></i>Pickup stop</span><span><i class="legend-mark depot"></i>Depot</span><span><i class="legend-mark cart"></i>Cart 1</span><span><i class="legend-mark cart-two"></i>Cart 2</span></div></section>
-          <section class="result-panel fleet-status-panel"><div class="panel-top compact"><div><div class="eyebrow">DISPATCH STATUS</div><h2>Two carts and order queue</h2></div><span id="fleet-queue-count" class="summary-chip">0 waiting</span></div><div id="fleet-carts" class="fleet-cart-grid"></div><div id="fleet-orders" class="fleet-orders empty-state">Send an order to start the simulation.</div></section>
+          <section class="result-panel fleet-status-panel"><div class="panel-top compact"><div><div class="eyebrow">DISPATCH STATUS</div><h2>Sent orders and cart queue</h2></div><span id="fleet-queue-count" class="summary-chip">0 waiting</span></div><div id="fleet-carts" class="fleet-cart-grid"></div><div id="fleet-orders" class="fleet-orders empty-state">Send a staged order to start the simulation.</div></section>
         </div>
       </div>
     </section>
     <dialog id="fleet-review-dialog" class="order-dialog" aria-labelledby="fleet-review-title">
-      <div class="eyebrow">CONFIRM BEFORE DISPATCH</div>
+      <div class="eyebrow">SAVE AN ORDER FOR LATER</div>
       <h2 id="fleet-review-title">Review your order</h2>
       <p id="fleet-review-order-id" class="order-dialog-subtitle"></p>
       <ul id="fleet-review-items" class="order-review-items"></ul>
       <p id="fleet-review-algorithm" class="order-review-algorithm"></p>
       <div id="fleet-review-destination" class="order-review-destination" aria-live="polite"></div>
       <div id="fleet-review-error" class="error" role="alert"></div>
-      <div class="order-dialog-actions"><button id="fleet-review-cancel" class="ghost-button">Keep editing</button><button id="fleet-review-confirm" class="primary-button">Confirm &amp; send</button></div>
+      <div class="order-dialog-actions"><button id="fleet-review-cancel" class="ghost-button">Keep editing</button><button id="fleet-review-confirm" class="primary-button">Save draft</button></div>
     </dialog>
     <section id="compare-view" class="view">
       <div class="compare-head"><div><div class="eyebrow">EXPERIMENT 02 / REPEATED ORDERS</div><h2>Benchmark search speed</h2><p>The same generated item orders run across every layout. Each algorithm follows the same pickup sequence within a layout; results show median search time over repeated runs.</p></div><button id="run-benchmark" class="primary-button">Run benchmark <span>↗</span></button></div>
