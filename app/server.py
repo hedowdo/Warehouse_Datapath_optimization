@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from pathlib import Path
+from threading import RLock
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -9,12 +10,15 @@ from fastapi.staticfiles import StaticFiles
 
 from .benchmark import compare_order, run_benchmark
 from .grid import build_grid, validate_items
+from .fleet import Fleet
 from .layouts import get_layout, list_layouts
 from .orders import plan_order
 
 STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Warehouse Pathfinding Lab")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+_fleet_lock = RLock()
+_fleet = Fleet(build_grid(get_layout("regular"), 0, 0))
 
 
 def _warehouse_payload(layout_id: str) -> dict:
@@ -102,3 +106,36 @@ def compare_selected_order(payload: dict):
         )
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/fleet/reset")
+def reset_fleet(payload: dict):
+    global _fleet
+    try:
+        graph = build_grid(get_layout(payload.get("layout_id", "regular")), 0, 0)
+        with _fleet_lock:
+            _fleet = Fleet(graph)
+            return _fleet.snapshot()
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/fleet")
+def fleet_status():
+    with _fleet_lock:
+        return _fleet.snapshot()
+
+
+@app.post("/api/fleet/orders")
+def submit_fleet_order(payload: dict):
+    try:
+        with _fleet_lock:
+            return _fleet.submit(payload.get("item_ids", []), payload.get("algorithm", "astar"))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/fleet/tick")
+def tick_fleet():
+    with _fleet_lock:
+        return _fleet.tick()

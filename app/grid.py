@@ -92,6 +92,10 @@ def validate_items(graph: GridGraph) -> list[str]:
             errors.append(f"Item {item.id} stop node is outside the warehouse")
         if sum(abs(a - b) for a, b in zip(item.shelf_cell, item.stop_node)) != 1:
             errors.append(f"Item {item.id} stop node is not adjacent to its shelf position")
+        if item.side in {"left", "right"}:
+            expected_x = item.shelf_cell[0] + (-1 if item.side == "left" else 1)
+            if item.stop_node != (expected_x, item.shelf_cell[1]):
+                errors.append(f"Item {item.id} stop node does not match its shelf half")
         if item.stop_node not in graph.safe_nodes:
             errors.append(f"Item {item.id} stop node is unsafe for this cart size")
         elif item.stop_node not in reached:

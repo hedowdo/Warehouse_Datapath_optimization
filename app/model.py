@@ -18,6 +18,7 @@ class Item:
     shelf_id: str
     shelf_cell: Node
     stop_node: Node
+    side: str = "unspecified"
 
 
 @dataclass(frozen=True)

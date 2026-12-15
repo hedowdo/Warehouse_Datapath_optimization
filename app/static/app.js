@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const state = {layouts: [], layout: null, selected: new Set(), focused: null, plan: null, sameOrder: null, benchmark: null, replay: 0, timer: null};
+const state = {layouts: [], layout: null, selected: new Set(), focused: null, plan: null, sameOrder: null, benchmark: null, replay: 0, timer: null, fleet: null, fleetSelected: new Set(), fleetFocused: null, fleetTimer: null, fleetTickBusy: false, fleetGeneration: 0};
 
 async function request(url, options) {
   const response = await fetch(url, options);
@@ -22,19 +22,24 @@ function download(name, content, type) {
 
 function setView(name) {
   document.body.classList.toggle('compare-mode', name === 'compare');
+  document.body.classList.toggle('fleet-mode', name === 'fleet');
   document.querySelectorAll('.nav').forEach(button => button.classList.toggle('active', button.dataset.view === name));
   document.querySelectorAll('.view').forEach(view => view.classList.toggle('active', view.id === `${name}-view`));
 }
 
 async function selectLayout(id) {
   try {
+    stopFleet();
+    state.fleetGeneration++;
     state.layout = await request(`/api/layouts/${id}`);
+    state.fleet = await post('/api/fleet/reset', {layout_id:id});
     state.focused = null; state.plan = null; state.sameOrder = null; state.replay = 0; stopReplay();
     $('route-result').hidden = true; $('route-empty').hidden = false; $('download-plan').disabled = true; $('download-route-csv').disabled = true;
     $('map-title').textContent = state.layout.name;
     updateMapCounts();
     $('layout-cards').querySelectorAll('.layout-card').forEach(card => card.classList.toggle('active', card.dataset.id === id));
-    renderItems(); renderMap();
+    $('fleet-layout').value=id;$('fleet-map-title').textContent=state.layout.name;
+    renderItems(); renderMap(); renderFleetItems(); renderFleet();
   } catch (error) { $('route-error').textContent = error.message; }
 }
 
@@ -42,13 +47,14 @@ function renderLayoutCards() {
   $('layout-cards').innerHTML = state.layouts.map(layout => `<button class="layout-card" data-id="${xml(layout.id)}"><strong>${xml(layout.name)}</strong></button>`).join('');
   $('layout-cards').querySelectorAll('button').forEach(button => button.addEventListener('click', () => selectLayout(button.dataset.id)));
   $('benchmark-layouts').innerHTML = state.layouts.map(layout => `<label><input type="checkbox" value="${xml(layout.id)}" checked>${xml(layout.name)}</label>`).join('');
+  $('fleet-layout').innerHTML=state.layouts.map(layout=>`<option value="${xml(layout.id)}">${xml(layout.name)}</option>`).join('');
 }
 
 function renderItems() {
   if (!state.layout) return;
   const query = $('item-search').value.trim().toLowerCase();
   const items = state.layout.items.filter(item => `${item.id} ${item.name} ${item.shelf_id}`.toLowerCase().includes(query));
-  $('item-list').innerHTML = items.map(item => `<label class="item-row" data-id="${xml(item.id)}"><input type="checkbox" ${state.selected.has(item.id)?'checked':''}><b>${xml(item.name)}</b><small>${xml(item.id)} · ${xml(item.shelf_id)}</small></label>`).join('') || '<div class="empty-state">No matching items.</div>';
+  $('item-list').innerHTML = items.map(item => `<label class="item-row" data-id="${xml(item.id)}"><input type="checkbox" ${state.selected.has(item.id)?'checked':''}><b>${xml(item.name)}</b><small>${xml(item.id)} · ${xml(item.shelf_id)} ${xml(item.side)}</small></label>`).join('') || '<div class="empty-state">No matching items.</div>';
   $('item-list').querySelectorAll('.item-row').forEach(row => {
     row.addEventListener('mouseenter', () => { state.focused = row.dataset.id; renderMap(); });
     row.addEventListener('mouseleave', () => { state.focused = null; renderMap(); });
@@ -64,22 +70,31 @@ function invalidatePlan(){state.plan=null;state.sameOrder=null;state.replay=0;st
 function updateMapCounts(){if(!state.layout)return;const total=state.layout.width*state.layout.height,open=state.layout.traversable_node_count;$('map-counts').textContent=`${total} grid nodes · ${open} traversable · ${state.layout.shelf_cells.length} shelf cells`;}
 function replayPoints(){if(!state.plan)return[];return $('replay-mode').value==='search'?state.plan.legs.flatMap(leg=>leg.trace):state.plan.path;}
 
+function shelfMarkup(layout, highlighted, cx, cy){
+  const shelfSet=new Set(layout.shelf_cells.map(key));
+  const itemByHalf=new Map(layout.items.map(item=>[`${key(item.shelf_cell)}:${item.side}`,item]));
+  let result='';
+  for(let y=0;y<layout.height;y++)for(let x=0;x<layout.width;x++){
+    const p=[x,y], cellKey=key(p);
+    if(!shelfSet.has(cellKey)){result+=`<circle cx="${cx(p)}" cy="${cy(p)}" r="2.1" fill="#b5c6cf"/>`;continue;}
+    for(const side of ['left','right']){
+      const item=itemByHalf.get(`${cellKey}:${side}`), active=item&&highlighted.has(item.id);
+      result+=`<rect x="${cx(p)+(side==='left'?-12:0)}" y="${cy(p)-12}" width="12" height="24" rx="2" fill="${active?'#ef9a48':side==='left'?'#617487':'#8096a7'}" stroke="#f9fbfc" stroke-width="1"><title>${xml(item?`${item.name} · ${item.id} · ${item.shelf_id} ${side}`:'Shelf')}</title></rect>`;
+    }
+  }
+  return result;
+}
+
 function renderMap() {
   if (!state.layout) return;
   const {width,height,depot,shelf_cells,items} = state.layout;
   const unit=27, pad=35, mapWidth=width*unit+pad*2, mapHeight=height*unit+pad*2;
   const cx = p => pad+unit*(p[0]+.5), cy = p => pad+unit*(p[1]+.5);
-  const shelfSet=new Set(shelf_cells.map(key));
   const selected=items.filter(item => state.selected.has(item.id) || item.id === state.focused);
-  const selectedShelf=new Map(selected.map(item => [key(item.shelf_cell),item]));
   const stopMap=new Map(); selected.forEach(item => {const k=key(item.stop_node);stopMap.set(k,[...(stopMap.get(k)||[]),item]);});
   let elements=`<rect width="${mapWidth}" height="${mapHeight}" fill="#f9fbfc"/>`;
-  for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
-    const p=[x,y], cellKey=key(p), item=selectedShelf.get(cellKey);
-    if(shelfSet.has(cellKey)) elements+=`<rect x="${cx(p)-12}" y="${cy(p)-12}" width="24" height="24" rx="3" fill="${item?'#ef9a48':'#617487'}"><title>${xml(item?`${item.name} · ${item.id} · shelf ${item.shelf_id}`:'Shelf')}</title></rect>`;
-    else elements+=`<circle cx="${cx(p)}" cy="${cy(p)}" r="2.1" fill="#b5c6cf"/>`;
-  }
-  for(const item of selected) elements+=`<line x1="${cx(item.shelf_cell)}" y1="${cy(item.shelf_cell)}" x2="${cx(item.stop_node)}" y2="${cy(item.stop_node)}" stroke="#d4832c" stroke-width="2" stroke-dasharray="3 2"/>`;
+  elements+=shelfMarkup(state.layout,new Set(selected.map(item=>item.id)),cx,cy);
+  for(const item of selected) elements+=`<line x1="${cx(item.shelf_cell)+(item.side==='left'?-6:6)}" y1="${cy(item.shelf_cell)}" x2="${cx(item.stop_node)}" y2="${cy(item.stop_node)}" stroke="#d4832c" stroke-width="2" stroke-dasharray="3 2"/>`;
   const path=state.plan?.path||[], mode=$('replay-mode').value;
   if(mode==='route' && path.length>1) {
     elements+=`<polyline points="${path.map(p=>`${cx(p)},${cy(p)}`).join(' ')}" fill="none" stroke="#bcd7f5" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>`;
@@ -132,6 +147,97 @@ function updateReplay(){if(!state.plan)return;const last=Math.max(0,replayPoints
 function stopReplay(){if(state.timer){clearInterval(state.timer);state.timer=null;}$('replay-start').textContent='▶';}
 function toggleReplay(){const last=replayPoints().length-1;if(last<=0)return;if(state.timer){stopReplay();return;}if(state.replay>=last)state.replay=0;$('replay-start').textContent='Ⅱ';state.timer=setInterval(()=>{state.replay++;updateReplay();if(state.replay>=last)stopReplay();},$('replay-mode').value==='search'?45:115);}
 
+function renderFleetItems(){
+  if(!state.layout)return;
+  const query=$('fleet-item-search').value.trim().toLowerCase();
+  const items=state.layout.items.filter(item=>`${item.id} ${item.name} ${item.shelf_id} ${item.side}`.toLowerCase().includes(query));
+  $('fleet-item-list').innerHTML=items.map(item=>`<label class="item-row" data-id="${xml(item.id)}"><input type="checkbox" ${state.fleetSelected.has(item.id)?'checked':''}><b>${xml(item.name)}</b><small>${xml(item.id)} · ${xml(item.shelf_id)} ${xml(item.side)}</small></label>`).join('')||'<div class="empty-state">No matching items.</div>';
+  $('fleet-item-list').querySelectorAll('.item-row').forEach(row=>{
+    row.addEventListener('mouseenter',()=>{state.fleetFocused=row.dataset.id;renderFleetMap();});
+    row.addEventListener('mouseleave',()=>{state.fleetFocused=null;renderFleetMap();});
+    row.querySelector('input').addEventListener('change',event=>{
+      if(event.target.checked)state.fleetSelected.add(row.dataset.id);else state.fleetSelected.delete(row.dataset.id);
+      $('fleet-selected-count').textContent=`${state.fleetSelected.size} selected`;renderFleetMap();
+    });
+  });
+  $('fleet-selected-count').textContent=`${state.fleetSelected.size} selected`;
+}
+
+function renderFleetMap(){
+  if(!state.layout||!state.fleet)return;
+  const {width,height,depot,items}=state.layout,unit=27,pad=35,mapWidth=width*unit+pad*2,mapHeight=height*unit+pad*2;
+  const cx=p=>pad+unit*(p[0]+.5),cy=p=>pad+unit*(p[1]+.5);
+  const activeOrders=state.fleet.orders.filter(order=>order.status==='active');
+  const highlighted=new Set([...state.fleetSelected,...activeOrders.flatMap(order=>order.item_ids)]);
+  if(state.fleetFocused)highlighted.add(state.fleetFocused);
+  let elements=`<rect width="${mapWidth}" height="${mapHeight}" fill="#f9fbfc"/>`+shelfMarkup(state.layout,highlighted,cx,cy);
+  for(const item of items.filter(value=>highlighted.has(value.id))){
+    elements+=`<line x1="${cx(item.shelf_cell)+(item.side==='left'?-6:6)}" y1="${cy(item.shelf_cell)}" x2="${cx(item.stop_node)}" y2="${cy(item.stop_node)}" stroke="#d4832c" stroke-width="1.8" stroke-dasharray="3 2"/>`;
+    elements+=`<circle cx="${cx(item.stop_node)}" cy="${cy(item.stop_node)}" r="6" fill="#ffbe62" stroke="#a96318"><title>${xml(item.name)} pickup stop</title></circle>`;
+  }
+  const colors=['#13a481','#8b5bd0'];
+  state.fleet.carts.forEach((cart,index)=>{
+    const color=colors[index],route=cart.route||[];
+    if(cart.order_id&&route.length>1){
+      elements+=`<polyline points="${route.map(p=>`${cx(p)},${cy(p)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="5" opacity=".24" stroke-linejoin="round" stroke-linecap="round"/>`;
+      const completed=route.slice(0,cart.route_index+1);
+      if(completed.length>1)elements+=`<polyline points="${completed.map(p=>`${cx(p)},${cy(p)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+  });
+  elements+=`<circle cx="${cx(depot)}" cy="${cy(depot)}" r="11" fill="#183f66" stroke="white" stroke-width="2"/><text x="${cx(depot)}" y="${cy(depot)+4}" text-anchor="middle" fill="white" font-size="11" font-weight="800">D</text>`;
+  state.fleet.carts.forEach((cart,index)=>{
+    const atDepot=key(cart.position)===key(depot),offset=atDepot?(index===0?-7:7):0,color=colors[index];
+    elements+=`<circle cx="${cx(cart.position)+offset}" cy="${cy(cart.position)}" r="8" fill="${color}" stroke="white" stroke-width="2"><title>Cart ${index+1}${cart.order_id?` · ${xml(cart.order_id)}`:' · available'}</title></circle><text x="${cx(cart.position)+offset}" y="${cy(cart.position)+3}" text-anchor="middle" fill="white" font-size="9" font-weight="800">${index+1}</text>`;
+  });
+  const svg=$('fleet-map');svg.setAttribute('viewBox',`0 0 ${mapWidth} ${mapHeight}`);svg.innerHTML=elements;
+}
+
+function renderFleet(){
+  if(!state.fleet)return;
+  const fleet=state.fleet,orderById=new Map(fleet.orders.map(order=>[order.id,order]));
+  $('fleet-tick-label').textContent=`Tick ${fleet.tick} · ${fleet.carts.filter(cart=>cart.status==='available').length} cart(s) available`;
+  $('fleet-queue-count').textContent=`${fleet.queue.length} waiting`;
+  $('fleet-carts').innerHTML=fleet.carts.map((cart,index)=>{
+    const order=orderById.get(cart.order_id),picked=order?.picked_item_ids.length||0;
+    return `<div class="fleet-cart-card cart-${index+1}"><div class="fleet-cart-name"><span class="fleet-dot"></span><strong>Cart ${index+1}</strong><span class="fleet-state">${cart.order_id?'Working':'Available'}</span></div><p>${order?`${xml(order.id)} · ${picked}/${order.item_ids.length} items picked`:'Ready at the depot'}</p><small>Node (${cart.position.join(', ')})</small></div>`;
+  }).join('');
+  const itemMap=new Map(state.layout.items.map(item=>[item.id,item.name]));
+  $('fleet-orders').classList.toggle('empty-state',fleet.orders.length===0);
+  $('fleet-orders').innerHTML=fleet.orders.length?fleet.orders.map(order=>`<div class="fleet-order-row"><strong>${xml(order.id)}</strong><span class="fleet-order-items">${order.item_ids.map(id=>xml(itemMap.get(id)||id)).join(', ')}</span><span class="fleet-order-status ${xml(order.status)}">${order.status==='queued'?'Waiting':order.status==='active'?`Cart ${xml(order.cart_id.slice(1))} · ${order.picked_item_ids.length}/${order.item_ids.length} picked`:'Completed'}</span></div>`).join(''):'Send an order to start the simulation.';
+  renderFleetMap();
+}
+
+function applyFleetSnapshot(snapshot,generation){
+  if(generation!==state.fleetGeneration)return;
+  if(!state.fleet||snapshot.revision>=state.fleet.revision){state.fleet=snapshot;renderFleet();}
+}
+
+function stopFleet(){if(state.fleetTimer){clearInterval(state.fleetTimer);state.fleetTimer=null;}$('fleet-play').textContent='▶ Play';}
+function startFleet(){if(state.fleetTimer)return;$('fleet-play').textContent='Ⅱ Pause';state.fleetTimer=setInterval(advanceFleet,150);}
+async function advanceFleet(){
+  if(state.fleetTickBusy||!state.fleet)return;
+  state.fleetTickBusy=true;const generation=state.fleetGeneration;
+  try{const snapshot=await post('/api/fleet/tick');applyFleetSnapshot(snapshot,generation);if(generation===state.fleetGeneration&&state.fleet.orders.length&&state.fleet.orders.every(order=>order.status==='completed'))stopFleet();}
+  catch(error){$('fleet-error').textContent=error.message;stopFleet();}
+  finally{state.fleetTickBusy=false;}
+}
+async function sendFleetOrder(){
+  $('fleet-error').textContent='';
+  if(!state.fleetSelected.size){$('fleet-error').textContent='Select at least one item.';return;}
+  const button=$('fleet-send');button.disabled=true;
+  const generation=state.fleetGeneration;
+  try{
+    const snapshot=await post('/api/fleet/orders',{item_ids:[...state.fleetSelected],algorithm:$('fleet-algorithm').value});
+    if(generation===state.fleetGeneration){applyFleetSnapshot(snapshot,generation);state.fleetSelected.clear();renderFleetItems();startFleet();}
+  }catch(error){$('fleet-error').textContent=error.message;}
+  finally{button.disabled=false;}
+}
+async function resetFleet(){
+  stopFleet();state.fleetGeneration=(state.fleetGeneration||0)+1;$('fleet-error').textContent='';
+  try{state.fleet=await post('/api/fleet/reset',{layout_id:state.layout.id});renderFleet();}
+  catch(error){$('fleet-error').textContent=error.message;}
+}
+
 async function benchmark() {
   const chosen=[...$('benchmark-layouts').querySelectorAll('input:checked')].map(input=>input.value);
   const sizes=$('order-sizes').value.split(',').map(value=>Number(value.trim()));
@@ -159,6 +265,14 @@ async function init(){
   try{state.layouts=await request('/api/layouts');renderLayoutCards();await selectLayout(state.layouts[0].id);}catch(error){$('route-error').textContent=error.message;}
   document.querySelectorAll('.nav').forEach(button=>button.addEventListener('click',()=>setView(button.dataset.view)));
   $('item-search').addEventListener('input',renderItems);
+  $('fleet-item-search').addEventListener('input',renderFleetItems);
+  $('fleet-layout').addEventListener('change',event=>selectLayout(event.target.value));
+  $('fleet-sample-order').addEventListener('click',()=>{state.fleetSelected=new Set(['I01','I08','I25','I32']);renderFleetItems();renderFleetMap();});
+  $('fleet-clear-order').addEventListener('click',()=>{state.fleetSelected.clear();renderFleetItems();renderFleetMap();});
+  $('fleet-send').addEventListener('click',sendFleetOrder);
+  $('fleet-play').addEventListener('click',()=>{if(state.fleetTimer)stopFleet();else startFleet();});
+  $('fleet-step').addEventListener('click',()=>{stopFleet();advanceFleet();});
+  $('fleet-reset').addEventListener('click',resetFleet);
   $('sample-order').addEventListener('click',()=>{state.selected=new Set(['I01','I08','I13','I23']);invalidatePlan();renderItems();renderMap();});
   $('clear-order').addEventListener('click',()=>{state.selected.clear();invalidatePlan();renderItems();renderMap();});
   $('plan-button').addEventListener('click',plan);

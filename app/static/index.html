@@ -10,11 +10,11 @@
 <body>
   <header class="topbar">
     <div class="brand"><div class="mark">◇</div><div><strong>Warehouse Pathfinding Lab</strong><small>Thesis experiment workspace</small></div></div>
-    <nav><button class="nav active" data-view="route">Route explorer</button><button class="nav" data-view="compare">Algorithm comparison</button></nav>
+    <nav><button class="nav active" data-view="route">Route explorer</button><button class="nav" data-view="fleet">Two carts</button><button class="nav" data-view="compare">Algorithm comparison</button></nav>
     <div class="top-note"><span class="dot"></span>Local simulation</div>
   </header>
   <main>
-    <section class="intro"><div><div class="eyebrow">EXPERIMENT 01 / GRID BASED ROUTING</div><h1>Compare the algorithms<br><em>behind every route.</em></h1><p>Build a multi-item order, inspect its pickup stops, and measure how quickly each shortest-path algorithm searches the same warehouse grid.</p></div><div class="premise"><span>CONTROLLED SETUP</span><b>21 × 14</b><small>grid nodes in every layout</small><hr><b>24 items</b><small>and 24 shelf cells in every layout</small></div></section>
+    <section class="intro"><div><div class="eyebrow">EXPERIMENT 01 / GRID BASED ROUTING</div><h1>Compare the algorithms<br><em>behind every route.</em></h1><p>Build a multi-item order, inspect its pickup stops, and measure how quickly each shortest-path algorithm searches the same warehouse grid.</p></div><div class="premise"><span>CONTROLLED SETUP</span><b>21 × 14</b><small>grid nodes in every layout</small><hr><b>48 items</b><small>two per shelf cell · 24 shelf cells in every layout</small></div></section>
     <section id="route-view" class="view active">
       <div class="workspace">
         <aside class="controls">
@@ -32,6 +32,27 @@
         <div class="main-stack">
           <section class="map-panel"><div class="panel-top"><div><div class="eyebrow">LIVE WAREHOUSE MAP</div><h2 id="map-title">Regular aisles</h2><p id="map-counts" class="map-counts"></p></div><div class="map-actions"><button id="reset-view" class="ghost-button">Reset view</button></div></div><div id="map-wrap" class="map-wrap"><svg id="warehouse-map" role="img" aria-label="Warehouse node map"></svg></div><div class="legend"><span><i class="legend-mark shelf"></i>Shelf</span><span><i class="legend-mark node"></i>Travel node</span><span><i class="legend-mark stop"></i>Pickup stop</span><span><i class="legend-mark route"></i>Planned route</span><span><i class="legend-mark depot"></i>Depot</span><span><i class="legend-mark cart"></i>Cart position</span></div></section>
           <section class="result-panel"><div class="panel-top compact"><div><div class="eyebrow">SAME ORDER / FOUR ALGORITHMS</div><h2>Route and search speed</h2></div><div class="result-actions"><button id="download-route-csv" class="ghost-button" disabled>↓ CSV</button><button id="download-plan" class="ghost-button" disabled>↓ JSON</button></div></div><div id="route-empty" class="empty-state">Choose items and select Plan & compare to see all four algorithms on the same order.</div><div id="route-result" hidden><div id="metrics" class="metric-grid"></div><div id="sequence" class="sequence"></div><div class="inline-comparison"><div class="inline-comparison-head"><h3>Algorithm search time</h3><span>Median of 7 runs · same stops</span></div><div class="table-scroll"><table><thead><tr><th>Algorithm</th><th>Search time</th><th>Nodes explored</th><th>Route steps</th></tr></thead><tbody id="same-order-body"></tbody></table></div></div><div class="replay"><select id="replay-mode" aria-label="Replay mode"><option value="route">Cart route</option><option value="search">Search exploration</option></select><button id="replay-start" class="round-button" aria-label="Play replay">▶</button><button id="replay-step" class="ghost-button">Step</button><input id="replay-slider" type="range" min="0" value="0" aria-label="Replay position"><span id="replay-label">0 / 0</span></div><div id="leg-list" class="leg-list"></div><p id="reference-note" class="reference-note"></p></div></section>
+        </div>
+      </div>
+    </section>
+    <section id="fleet-view" class="view">
+      <div class="fleet-head"><div><div class="eyebrow">SIMULATION / TWO CARTS</div><h2>Send orders as the carts move.</h2><p>Each order goes to an available cart. If both carts are working, it waits in the queue. The depot is shared; carts wait or detour to avoid each other elsewhere.</p></div><div class="fleet-playback"><button id="fleet-play" class="primary-button">▶ Play</button><button id="fleet-step" class="ghost-button">Step</button><button id="fleet-reset" class="ghost-button">Reset</button></div></div>
+      <div class="workspace">
+        <aside class="controls fleet-controls">
+          <div class="panel-head"><span class="step">02</span><div><h2>Send an order</h2><p>Choose items, then submit while the simulation is running.</p></div></div>
+          <label class="field-label" for="fleet-layout">WAREHOUSE LAYOUT</label><select id="fleet-layout" class="text-input"></select>
+          <div class="split-title"><label class="field-label">PICKUP ITEMS</label><span id="fleet-selected-count">0 selected</span></div>
+          <input id="fleet-item-search" class="text-input" type="search" placeholder="Search items or shelf IDs…" aria-label="Search fleet items">
+          <div id="fleet-item-list" class="item-list"></div>
+          <div class="small-actions"><button id="fleet-sample-order" class="text-button">Use sample order</button><button id="fleet-clear-order" class="text-button">Clear</button></div>
+          <div class="divider"></div>
+          <label class="field-label" for="fleet-algorithm">ROUTE ALGORITHM</label><select id="fleet-algorithm" class="text-input"><option value="astar">A* (Manhattan)</option><option value="bibfs">Bidirectional BFS</option><option value="bfs">Breadth-first search</option><option value="dijkstra">Dijkstra</option></select>
+          <button id="fleet-send" class="primary-button">Send order <span>↗</span></button><div id="fleet-error" class="error" role="alert"></div>
+          <p class="fleet-method">This is a movement simulation. Algorithm speed results remain in Route explorer and Algorithm comparison.</p>
+        </aside>
+        <div class="main-stack">
+          <section class="map-panel"><div class="panel-top"><div><div class="eyebrow">LIVE WAREHOUSE MAP</div><h2 id="fleet-map-title">Regular aisles</h2><p id="fleet-tick-label" class="map-counts">Tick 0</p></div></div><div class="map-wrap"><svg id="fleet-map" role="img" aria-label="Two cart warehouse map"></svg></div><div class="legend"><span><i class="legend-mark shelf"></i>Split shelf</span><span><i class="legend-mark stop"></i>Pickup stop</span><span><i class="legend-mark depot"></i>Depot</span><span><i class="legend-mark cart"></i>Cart 1</span><span><i class="legend-mark cart-two"></i>Cart 2</span></div></section>
+          <section class="result-panel fleet-status-panel"><div class="panel-top compact"><div><div class="eyebrow">DISPATCH STATUS</div><h2>Two carts and order queue</h2></div><span id="fleet-queue-count" class="summary-chip">0 waiting</span></div><div id="fleet-carts" class="fleet-cart-grid"></div><div id="fleet-orders" class="fleet-orders empty-state">Send an order to start the simulation.</div></section>
         </div>
       </div>
     </section>

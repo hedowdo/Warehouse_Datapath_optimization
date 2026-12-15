@@ -11,7 +11,8 @@ def test_layout_payload_shows_item_shelf_and_pickup_node():
     body = response.json()
     assert body["depot"] == [10, 13]
     assert len(body["shelf_cells"]) == 24
-    assert len(body["items"]) == 24
+    assert len(body["items"]) == 48
+    assert {item["side"] for item in body["items"]} == {"left", "right"}
     assert body["items"][0]["stop_node"] != body["items"][0]["shelf_cell"]
     assert "description" not in body
 
@@ -66,3 +67,18 @@ def test_selected_order_comparison_has_four_algorithms():
     assert len(body["runs"]) == 8
     assert len({row["total_steps"] for row in body["runs"]}) == 1
     assert "estimated_total_seconds" not in body["runs"][0]
+
+
+def test_fleet_api_dispatches_queues_and_resets_on_layout_change():
+    reset = client.post("/api/fleet/reset", json={"layout_id": "regular"})
+    assert reset.status_code == 200
+    assert len(reset.json()["carts"]) == 2
+    for item in ("I01", "I25", "I11"):
+        response = client.post("/api/fleet/orders", json={"item_ids": [item], "algorithm": "astar"})
+        assert response.status_code == 200
+    assert response.json()["queue"] == ["O003"]
+    assert client.post("/api/fleet/tick").json()["tick"] == 1
+    reset = client.post("/api/fleet/reset", json={"layout_id": "short_runs"})
+    assert reset.json()["layout_id"] == "short_runs"
+    assert reset.json()["orders"] == []
+    assert client.post("/api/fleet/orders", json={"item_ids": []}).status_code == 400

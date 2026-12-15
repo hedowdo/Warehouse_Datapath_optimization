@@ -12,6 +12,12 @@ NAMES = (
     "Apples", "Bananas", "Potatoes", "Onions", "Soap", "Shampoo",
     "Tissues", "Detergent", "Beans", "Oil", "Salt", "Biscuits",
 )
+NAMES_RIGHT = (
+    "Cheese", "Yogurt", "Lentils", "Butter", "Noodles", "Oats",
+    "Sparkling Water", "Soda", "Herbal Tea", "Cocoa", "Honey", "Baking Powder",
+    "Oranges", "Grapes", "Carrots", "Tomatoes", "Toothpaste", "Conditioner",
+    "Paper Towels", "Dish Soap", "Chickpeas", "Vinegar", "Pepper", "Crackers",
+)
 
 _PRESETS = {
     "regular": {
@@ -64,15 +70,18 @@ def get_layout(layout_id: str) -> Warehouse:
             for cell in cells:
                 shelf_for_cell[cell] = shelf_id
 
+    positions = [(x, y) for x in xs for y in ys]
     items = tuple(
         Item(
-            id=f"I{index:02d}",
-            name=NAMES[index - 1],
+            id=f"I{index + (24 if side == 'right' else 0):02d}",
+            name=(NAMES_RIGHT if side == "right" else NAMES)[index - 1],
             shelf_id=shelf_for_cell[(x, y)],
             shelf_cell=(x, y),
-            stop_node=(x - 1, y),
+            stop_node=(x + 1 if side == "right" else x - 1, y),
+            side=side,
         )
-        for index, (x, y) in enumerate(((x, y) for x in xs for y in ys), start=1)
+        for index, (x, y) in enumerate(positions, start=1)
+        for side in ("left", "right")
     )
     return Warehouse(
         id=layout_id,

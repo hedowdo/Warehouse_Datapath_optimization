@@ -10,7 +10,7 @@ LAYOUT_IDS = ("regular", "wide_middle", "long_runs", "short_runs")
 def test_presets_keep_the_same_warehouse_capacity_and_inventory():
     layouts = [get_layout(layout_id) for layout_id in LAYOUT_IDS]
     inventory = {item.id for item in layouts[0].items}
-    assert len(inventory) == 24
+    assert len(inventory) == 48
 
     for layout in layouts:
         assert (layout.width, layout.height, layout.depot) == (21, 14, (10, 13))
@@ -18,6 +18,19 @@ def test_presets_keep_the_same_warehouse_capacity_and_inventory():
         assert layout.depot not in layout.shelf_cells
         assert {item.id for item in layout.items} == inventory
         assert any(len(shelf.cells) > 1 for shelf in layout.shelves)
+
+
+def test_each_shelf_cell_has_two_item_halves_with_opposite_pickup_stops():
+    for layout_id in LAYOUT_IDS:
+        layout = get_layout(layout_id)
+        assert layout.items[0].shelf_cell == layout.items[1].shelf_cell
+        assert {layout.items[0].side, layout.items[1].side} == {"left", "right"}
+        for x, y in layout.shelf_cells:
+            halves = [item for item in layout.items if item.shelf_cell == (x, y)]
+            assert len(halves) == 2
+            assert {item.side for item in halves} == {"left", "right"}
+            assert {item.stop_node for item in halves} == {(x - 1, y), (x + 1, y)}
+            assert len({item.name for item in halves}) == 2
 
 
 def test_items_have_a_designated_floor_stop_at_their_shelf():
