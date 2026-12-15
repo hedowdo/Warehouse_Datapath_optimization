@@ -4,7 +4,7 @@
 
 **Goal:** Show 48 half shelf items and two carts processing staggered orders with a first in, first out queue.
 
-**Architecture:** Extend the item model and layout generator. Add a Python fleet simulation with time aware collision free routes and FastAPI endpoints. Add a separate browser simulation view and update both maps to render shelf halves.
+**Architecture:** Extend the item model and layout generator. Add a Python fleet simulation with time aware collision free routes and per-tab FastAPI sessions. Add a separate browser simulation view and update both maps to render shelf halves.
 
 **Tech Stack:** Python, FastAPI, vanilla JavaScript, SVG, pytest.
 
@@ -39,7 +39,7 @@
 
 - [x] Add failing tests for staggered dispatch, FIFO queue, return to depot, collision avoidance, edge swap avoidance, and API validation/reset.
 - [x] Run focused tests and observe the expected failure.
-- [x] Implement fleet state, order assignment, time aware routes, tick and snapshot endpoints.
+- [x] Implement fleet state, order assignment, time aware routes, session creation, tick and snapshot endpoints.
 - [x] Run focused and existing tests.
 
 ### Task 3: Simulation view
@@ -54,4 +54,5 @@
 
 - [x] Run the full pytest suite and JavaScript syntax check.
 - [x] Inspect the app in a browser and verify a second order submitted during motion and a third queued order.
+- [x] Address whole-branch review: isolate tab sessions, guard stale layout responses, and disable idle playback.
 - [ ] Review the diff, commit the branch, and publish the update to the existing repository.

@@ -70,15 +70,29 @@ def test_selected_order_comparison_has_four_algorithms():
 
 
 def test_fleet_api_dispatches_queues_and_resets_on_layout_change():
-    reset = client.post("/api/fleet/reset", json={"layout_id": "regular"})
-    assert reset.status_code == 200
-    assert len(reset.json()["carts"]) == 2
+    created = client.post("/api/fleet/sessions", json={"layout_id": "regular"})
+    assert created.status_code == 200
+    session_id = created.json()["session_id"]
+    assert len(created.json()["carts"]) == 2
     for item in ("I01", "I25", "I11"):
-        response = client.post("/api/fleet/orders", json={"item_ids": [item], "algorithm": "astar"})
+        response = client.post(f"/api/fleet/sessions/{session_id}/orders", json={"item_ids": [item], "algorithm": "astar"})
         assert response.status_code == 200
     assert response.json()["queue"] == ["O003"]
-    assert client.post("/api/fleet/tick").json()["tick"] == 1
-    reset = client.post("/api/fleet/reset", json={"layout_id": "short_runs"})
+    assert client.post(f"/api/fleet/sessions/{session_id}/tick").json()["tick"] == 1
+    reset = client.post("/api/fleet/sessions", json={"layout_id": "short_runs"})
     assert reset.json()["layout_id"] == "short_runs"
     assert reset.json()["orders"] == []
-    assert client.post("/api/fleet/orders", json={"item_ids": []}).status_code == 400
+    assert client.post(f"/api/fleet/sessions/{reset.json()['session_id']}/orders", json={"item_ids": []}).status_code == 400
+
+
+def test_fleet_sessions_are_isolated_and_old_session_can_be_closed():
+    first = client.post("/api/fleet/sessions", json={"layout_id": "regular"}).json()["session_id"]
+    client.post(f"/api/fleet/sessions/{first}/orders", json={"item_ids": ["I01"]})
+    second = client.post("/api/fleet/sessions", json={"layout_id": "wide_middle"}).json()["session_id"]
+    assert first != second
+    assert client.get(f"/api/fleet/sessions/{first}").json()["orders"][0]["id"] == "O001"
+    assert client.get(f"/api/fleet/sessions/{second}").json()["orders"] == []
+    client.post(f"/api/fleet/sessions/{second}/tick")
+    assert client.get(f"/api/fleet/sessions/{first}").json()["tick"] == 0
+    assert client.delete(f"/api/fleet/sessions/{first}").status_code == 204
+    assert client.get(f"/api/fleet/sessions/{first}").status_code == 404

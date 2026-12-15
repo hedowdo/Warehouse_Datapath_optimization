@@ -3,9 +3,11 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import Path
 from threading import RLock
+from time import monotonic
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .benchmark import compare_order, run_benchmark
@@ -17,8 +19,24 @@ from .orders import plan_order
 STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Warehouse Pathfinding Lab")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
-_fleet_lock = RLock()
-_fleet = Fleet(build_grid(get_layout("regular"), 0, 0))
+_session_lock = RLock()
+_sessions: dict[str, tuple[Fleet, float]] = {}
+_SESSION_IDLE_SECONDS = 3600
+
+
+def _fleet_session(session_id: str) -> Fleet:
+    with _session_lock:
+        entry = _sessions.get(session_id)
+        if entry is None or monotonic() - entry[1] > _SESSION_IDLE_SECONDS:
+            _sessions.pop(session_id, None)
+            raise HTTPException(status_code=404, detail="Simulation session not found; reload the page")
+        fleet, _ = entry
+        _sessions[session_id] = (fleet, monotonic())
+        return fleet
+
+
+def _session_snapshot(session_id: str, snapshot: dict) -> dict:
+    return {"session_id": session_id, **snapshot}
 
 
 def _warehouse_payload(layout_id: str) -> dict:
@@ -108,34 +126,45 @@ def compare_selected_order(payload: dict):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/fleet/reset")
-def reset_fleet(payload: dict):
-    global _fleet
+@app.post("/api/fleet/sessions")
+def create_fleet_session(payload: dict):
     try:
         graph = build_grid(get_layout(payload.get("layout_id", "regular")), 0, 0)
-        with _fleet_lock:
-            _fleet = Fleet(graph)
-            return _fleet.snapshot()
+        session_id = uuid4().hex
+        fleet = Fleet(graph)
+        now = monotonic()
+        with _session_lock:
+            for old_id, (_, last_used) in list(_sessions.items()):
+                if now - last_used > _SESSION_IDLE_SECONDS:
+                    del _sessions[old_id]
+            _sessions[session_id] = (fleet, now)
+        return _session_snapshot(session_id, fleet.snapshot())
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.get("/api/fleet")
-def fleet_status():
-    with _fleet_lock:
-        return _fleet.snapshot()
+@app.get("/api/fleet/sessions/{session_id}")
+def fleet_status(session_id: str):
+    return _session_snapshot(session_id, _fleet_session(session_id).snapshot())
 
 
-@app.post("/api/fleet/orders")
-def submit_fleet_order(payload: dict):
+@app.delete("/api/fleet/sessions/{session_id}", status_code=204)
+def close_fleet_session(session_id: str):
+    with _session_lock:
+        if _sessions.pop(session_id, None) is None:
+            raise HTTPException(status_code=404, detail="Simulation session not found")
+    return Response(status_code=204)
+
+
+@app.post("/api/fleet/sessions/{session_id}/orders")
+def submit_fleet_order(session_id: str, payload: dict):
     try:
-        with _fleet_lock:
-            return _fleet.submit(payload.get("item_ids", []), payload.get("algorithm", "astar"))
+        fleet = _fleet_session(session_id)
+        return _session_snapshot(session_id, fleet.submit(payload.get("item_ids", []), payload.get("algorithm", "astar")))
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/fleet/tick")
-def tick_fleet():
-    with _fleet_lock:
-        return _fleet.tick()
+@app.post("/api/fleet/sessions/{session_id}/tick")
+def tick_fleet(session_id: str):
+    return _session_snapshot(session_id, _fleet_session(session_id).tick())

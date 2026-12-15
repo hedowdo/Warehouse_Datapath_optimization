@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const state = {layouts: [], layout: null, selected: new Set(), focused: null, plan: null, sameOrder: null, benchmark: null, replay: 0, timer: null, fleet: null, fleetSelected: new Set(), fleetFocused: null, fleetTimer: null, fleetTickBusy: false, fleetGeneration: 0};
+const state = {layouts: [], layout: null, selected: new Set(), focused: null, plan: null, sameOrder: null, benchmark: null, replay: 0, timer: null, fleet: null, fleetSessionId: null, fleetSelected: new Set(), fleetFocused: null, fleetTimer: null, fleetTickBusy: false, fleetGeneration: 0};
 
 async function request(url, options) {
   const response = await fetch(url, options);
@@ -28,11 +28,15 @@ function setView(name) {
 }
 
 async function selectLayout(id) {
+  stopFleet();
+  const generation=++state.fleetGeneration,oldSession=state.fleetSessionId;
   try {
-    stopFleet();
-    state.fleetGeneration++;
-    state.layout = await request(`/api/layouts/${id}`);
-    state.fleet = await post('/api/fleet/reset', {layout_id:id});
+    const layout=await request(`/api/layouts/${id}`);
+    if(generation!==state.fleetGeneration)return;
+    const fleet=await post('/api/fleet/sessions',{layout_id:id});
+    if(generation!==state.fleetGeneration){closeFleetSession(fleet.session_id);return;}
+    state.layout=layout;state.fleet=fleet;state.fleetSessionId=fleet.session_id;
+    closeFleetSession(oldSession);
     state.focused = null; state.plan = null; state.sameOrder = null; state.replay = 0; stopReplay();
     $('route-result').hidden = true; $('route-empty').hidden = false; $('download-plan').disabled = true; $('download-route-csv').disabled = true;
     $('map-title').textContent = state.layout.name;
@@ -40,8 +44,10 @@ async function selectLayout(id) {
     $('layout-cards').querySelectorAll('.layout-card').forEach(card => card.classList.toggle('active', card.dataset.id === id));
     $('fleet-layout').value=id;$('fleet-map-title').textContent=state.layout.name;
     renderItems(); renderMap(); renderFleetItems(); renderFleet();
-  } catch (error) { $('route-error').textContent = error.message; }
+  } catch (error) {if(generation===state.fleetGeneration){$('route-error').textContent=error.message;$('fleet-error').textContent=error.message;}}
 }
+
+function closeFleetSession(sessionId){if(sessionId)fetch(`/api/fleet/sessions/${encodeURIComponent(sessionId)}`,{method:'DELETE'}).catch(()=>{});}
 
 function renderLayoutCards() {
   $('layout-cards').innerHTML = state.layouts.map(layout => `<button class="layout-card" data-id="${xml(layout.id)}"><strong>${xml(layout.name)}</strong></button>`).join('');
@@ -196,6 +202,8 @@ function renderFleet(){
   if(!state.fleet)return;
   const fleet=state.fleet,orderById=new Map(fleet.orders.map(order=>[order.id,order]));
   $('fleet-tick-label').textContent=`Tick ${fleet.tick} · ${fleet.carts.filter(cart=>cart.status==='available').length} cart(s) available`;
+  const hasWork=fleet.orders.some(order=>order.status!=='completed');
+  $('fleet-play').disabled=!hasWork;$('fleet-step').disabled=!hasWork;
   $('fleet-queue-count').textContent=`${fleet.queue.length} waiting`;
   $('fleet-carts').innerHTML=fleet.carts.map((cart,index)=>{
     const order=orderById.get(cart.order_id),picked=order?.picked_item_ids.length||0;
@@ -208,34 +216,37 @@ function renderFleet(){
 }
 
 function applyFleetSnapshot(snapshot,generation){
-  if(generation!==state.fleetGeneration)return;
+  if(generation!==state.fleetGeneration||snapshot.session_id!==state.fleetSessionId)return;
   if(!state.fleet||snapshot.revision>=state.fleet.revision){state.fleet=snapshot;renderFleet();}
 }
 
 function stopFleet(){if(state.fleetTimer){clearInterval(state.fleetTimer);state.fleetTimer=null;}$('fleet-play').textContent='▶ Play';}
-function startFleet(){if(state.fleetTimer)return;$('fleet-play').textContent='Ⅱ Pause';state.fleetTimer=setInterval(advanceFleet,150);}
+function startFleet(){if(state.fleetTimer||!state.fleet?.orders.some(order=>order.status!=='completed'))return;$('fleet-play').textContent='Ⅱ Pause';state.fleetTimer=setInterval(advanceFleet,150);}
 async function advanceFleet(){
-  if(state.fleetTickBusy||!state.fleet)return;
-  state.fleetTickBusy=true;const generation=state.fleetGeneration;
-  try{const snapshot=await post('/api/fleet/tick');applyFleetSnapshot(snapshot,generation);if(generation===state.fleetGeneration&&state.fleet.orders.length&&state.fleet.orders.every(order=>order.status==='completed'))stopFleet();}
-  catch(error){$('fleet-error').textContent=error.message;stopFleet();}
+  if(state.fleetTickBusy||!state.fleetSessionId)return;
+  state.fleetTickBusy=true;const generation=state.fleetGeneration,sessionId=state.fleetSessionId;
+  try{const snapshot=await post(`/api/fleet/sessions/${encodeURIComponent(sessionId)}/tick`);applyFleetSnapshot(snapshot,generation);if(generation===state.fleetGeneration&&sessionId===state.fleetSessionId&&state.fleet.orders.length&&state.fleet.orders.every(order=>order.status==='completed'))stopFleet();}
+  catch(error){if(generation===state.fleetGeneration&&sessionId===state.fleetSessionId){$('fleet-error').textContent=error.message;stopFleet();}}
   finally{state.fleetTickBusy=false;}
 }
 async function sendFleetOrder(){
   $('fleet-error').textContent='';
   if(!state.fleetSelected.size){$('fleet-error').textContent='Select at least one item.';return;}
   const button=$('fleet-send');button.disabled=true;
-  const generation=state.fleetGeneration;
+  const generation=state.fleetGeneration,sessionId=state.fleetSessionId;
   try{
-    const snapshot=await post('/api/fleet/orders',{item_ids:[...state.fleetSelected],algorithm:$('fleet-algorithm').value});
-    if(generation===state.fleetGeneration){applyFleetSnapshot(snapshot,generation);state.fleetSelected.clear();renderFleetItems();startFleet();}
-  }catch(error){$('fleet-error').textContent=error.message;}
+    const snapshot=await post(`/api/fleet/sessions/${encodeURIComponent(sessionId)}/orders`,{item_ids:[...state.fleetSelected],algorithm:$('fleet-algorithm').value});
+    if(generation===state.fleetGeneration&&sessionId===state.fleetSessionId){applyFleetSnapshot(snapshot,generation);state.fleetSelected.clear();renderFleetItems();startFleet();}
+  }catch(error){if(generation===state.fleetGeneration&&sessionId===state.fleetSessionId)$('fleet-error').textContent=error.message;}
   finally{button.disabled=false;}
 }
 async function resetFleet(){
-  stopFleet();state.fleetGeneration=(state.fleetGeneration||0)+1;$('fleet-error').textContent='';
-  try{state.fleet=await post('/api/fleet/reset',{layout_id:state.layout.id});renderFleet();}
-  catch(error){$('fleet-error').textContent=error.message;}
+  stopFleet();const generation=++state.fleetGeneration,oldSession=state.fleetSessionId;$('fleet-error').textContent='';
+  try{
+    const fleet=await post('/api/fleet/sessions',{layout_id:state.layout.id});
+    if(generation!==state.fleetGeneration){closeFleetSession(fleet.session_id);return;}
+    state.fleet=fleet;state.fleetSessionId=fleet.session_id;renderFleet();closeFleetSession(oldSession);
+  }catch(error){if(generation===state.fleetGeneration)$('fleet-error').textContent=error.message;}
 }
 
 async function benchmark() {
