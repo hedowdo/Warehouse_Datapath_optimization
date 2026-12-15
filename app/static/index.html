@@ -39,7 +39,7 @@
       <div class="fleet-head"><div><div class="eyebrow">SIMULATION / TWO CARTS</div><h2>Send orders as the carts move.</h2><p>Each order goes to an available cart. If both carts are working, it waits in the queue. The depot is shared; carts wait or detour to avoid each other elsewhere.</p></div><div class="fleet-playback"><button id="fleet-play" class="primary-button">▶ Play</button><button id="fleet-step" class="ghost-button">Step</button><button id="fleet-reset" class="ghost-button">Reset</button></div></div>
       <div class="workspace">
         <aside class="controls fleet-controls">
-          <div class="panel-head"><span class="step">02</span><div><h2>Send an order</h2><p>Choose items, then submit while the simulation is running.</p></div></div>
+          <div class="panel-head"><span class="step">02</span><div><h2>Create an order</h2><p>Choose items, review, then confirm while carts are moving.</p></div></div>
           <label class="field-label" for="fleet-layout">WAREHOUSE LAYOUT</label><select id="fleet-layout" class="text-input"></select>
           <div class="split-title"><label class="field-label">PICKUP ITEMS</label><span id="fleet-selected-count">0 selected</span></div>
           <input id="fleet-item-search" class="text-input" type="search" placeholder="Search items or shelf IDs…" aria-label="Search fleet items">
@@ -47,7 +47,7 @@
           <div class="small-actions"><button id="fleet-sample-order" class="text-button">Use sample order</button><button id="fleet-clear-order" class="text-button">Clear</button></div>
           <div class="divider"></div>
           <label class="field-label" for="fleet-algorithm">ROUTE ALGORITHM</label><select id="fleet-algorithm" class="text-input"><option value="astar">A* (Manhattan)</option><option value="bibfs">Bidirectional BFS</option><option value="bfs">Breadth-first search</option><option value="dijkstra">Dijkstra</option></select>
-          <button id="fleet-send" class="primary-button">Send order <span>↗</span></button><div id="fleet-error" class="error" role="alert"></div>
+          <button id="fleet-send" class="primary-button">Review order <span>↗</span></button><div id="fleet-error" class="error" role="alert"></div>
           <p class="fleet-method">This is a movement simulation. Algorithm speed results remain in Route explorer and Algorithm comparison.</p>
         </aside>
         <div class="main-stack">
@@ -56,6 +56,16 @@
         </div>
       </div>
     </section>
+    <dialog id="fleet-review-dialog" class="order-dialog" aria-labelledby="fleet-review-title">
+      <div class="eyebrow">CONFIRM BEFORE DISPATCH</div>
+      <h2 id="fleet-review-title">Review your order</h2>
+      <p id="fleet-review-order-id" class="order-dialog-subtitle"></p>
+      <ul id="fleet-review-items" class="order-review-items"></ul>
+      <p id="fleet-review-algorithm" class="order-review-algorithm"></p>
+      <div id="fleet-review-destination" class="order-review-destination" aria-live="polite"></div>
+      <div id="fleet-review-error" class="error" role="alert"></div>
+      <div class="order-dialog-actions"><button id="fleet-review-cancel" class="ghost-button">Keep editing</button><button id="fleet-review-confirm" class="primary-button">Confirm &amp; send</button></div>
+    </dialog>
     <section id="compare-view" class="view">
       <div class="compare-head"><div><div class="eyebrow">EXPERIMENT 02 / REPEATED ORDERS</div><h2>Benchmark search speed</h2><p>The same generated item orders run across every layout. Each algorithm follows the same pickup sequence within a layout; results show median search time over repeated runs.</p></div><button id="run-benchmark" class="primary-button">Run benchmark <span>↗</span></button></div>
       <div class="benchmark-controls"><div><label class="field-label">LAYOUTS</label><div id="benchmark-layouts" class="check-row"></div></div><label>Order sizes <small>comma separated</small><input id="order-sizes" class="text-input" value="3, 6"></label><label>Orders per size<input id="orders-per-size" class="text-input" type="number" min="1" max="20" value="5"></label><label>Repeats<input id="repeats" class="text-input" type="number" min="1" max="20" value="3"></label><label>Random seed<input id="seed" class="text-input" type="number" value="42"></label></div>
