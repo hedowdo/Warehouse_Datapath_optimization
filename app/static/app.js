@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const state = {layouts: [], layout: null, selected: new Set(), focused: null, plan: null, sameOrder: null, benchmark: null, replay: 0, timer: null, fleet: null, fleetSessionId: null, fleetSelected: new Set(), fleetFocused: null, fleetTimer: null, fleetTickBusy: false, fleetGeneration: 0, pendingOrder: null, fleetSubmitBusy: false};
+const state = {layouts: [], layout: null, selected: new Set(), focused: null, plan: null, sameOrder: null, benchmark: null, replay: 0, timer: null, fleet: null, fleetSessionId: null, fleetSelected: new Set(), fleetFocused: null, fleetTimer: null, fleetTickBusy: false, fleetGeneration: 0, fleetLoading: false, pendingOrder: null, fleetSubmitBusy: false};
 
 async function request(url, options) {
   const response = await fetch(url, options);
@@ -30,6 +30,7 @@ function setView(name) {
 async function selectLayout(id) {
   stopFleet();
   closeOrderReview();
+  setFleetLoading(true);
   const generation=++state.fleetGeneration,oldSession=state.fleetSessionId;
   try {
     const layout=await request(`/api/layouts/${id}`);
@@ -38,6 +39,7 @@ async function selectLayout(id) {
     if(generation!==state.fleetGeneration){closeFleetSession(fleet.session_id);return;}
     state.layout=layout;state.fleet=fleet;state.fleetSessionId=fleet.session_id;
     closeFleetSession(oldSession);
+    setFleetLoading(false);
     state.focused = null; state.plan = null; state.sameOrder = null; state.replay = 0; stopReplay();
     $('route-result').hidden = true; $('route-empty').hidden = false; $('download-plan').disabled = true; $('download-route-csv').disabled = true;
     $('map-title').textContent = state.layout.name;
@@ -45,10 +47,11 @@ async function selectLayout(id) {
     $('layout-cards').querySelectorAll('.layout-card').forEach(card => card.classList.toggle('active', card.dataset.id === id));
     $('fleet-layout').value=id;$('fleet-map-title').textContent=state.layout.name;
     renderItems(); renderMap(); renderFleetItems(); renderFleet();
-  } catch (error) {if(generation===state.fleetGeneration){$('route-error').textContent=error.message;$('fleet-error').textContent=error.message;}}
+  } catch (error) {if(generation===state.fleetGeneration){setFleetLoading(false);$('route-error').textContent=error.message;$('fleet-error').textContent=error.message;}}
 }
 
 function closeFleetSession(sessionId){if(sessionId)fetch(`/api/fleet/sessions/${encodeURIComponent(sessionId)}`,{method:'DELETE'}).catch(()=>{});}
+function setFleetLoading(loading){state.fleetLoading=loading;$('fleet-send').disabled=loading;}
 
 function renderLayoutCards() {
   $('layout-cards').innerHTML = state.layouts.map(layout => `<button class="layout-card" data-id="${xml(layout.id)}"><strong>${xml(layout.name)}</strong></button>`).join('');
@@ -240,6 +243,7 @@ function renderOrderReview(){
 
 function reviewFleetOrder(){
   $('fleet-error').textContent='';
+  if(state.fleetLoading){$('fleet-error').textContent='Wait for the layout to finish loading.';return;}
   if(!state.fleetSelected.size){$('fleet-error').textContent='Select at least one item.';return;}
   if(!state.fleetSessionId){$('fleet-error').textContent='The simulation is still loading.';return;}
   state.pendingOrder={item_ids:[...state.fleetSelected],algorithm:$('fleet-algorithm').value,generation:state.fleetGeneration,session_id:state.fleetSessionId};
@@ -276,12 +280,12 @@ async function sendFleetOrder(){
   finally{state.fleetSubmitBusy=false;$('fleet-review-confirm').disabled=false;$('fleet-review-cancel').disabled=false;}
 }
 async function resetFleet(){
-  stopFleet();closeOrderReview();const generation=++state.fleetGeneration,oldSession=state.fleetSessionId;$('fleet-error').textContent='';
+  stopFleet();closeOrderReview();setFleetLoading(true);const generation=++state.fleetGeneration,oldSession=state.fleetSessionId;$('fleet-error').textContent='';
   try{
     const fleet=await post('/api/fleet/sessions',{layout_id:state.layout.id});
     if(generation!==state.fleetGeneration){closeFleetSession(fleet.session_id);return;}
-    state.fleet=fleet;state.fleetSessionId=fleet.session_id;renderFleet();closeFleetSession(oldSession);
-  }catch(error){if(generation===state.fleetGeneration)$('fleet-error').textContent=error.message;}
+    state.fleet=fleet;state.fleetSessionId=fleet.session_id;renderFleet();closeFleetSession(oldSession);setFleetLoading(false);
+  }catch(error){if(generation===state.fleetGeneration){setFleetLoading(false);$('fleet-error').textContent=error.message;}}
 }
 
 async function benchmark() {
